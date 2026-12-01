@@ -1,7 +1,4 @@
 import { supabase } from '../integrations/supabase/client';
-import type { Database } from '../integrations/supabase/types';
-
-export type Featured = Database['public']['Tables']['featured']['Row'];
 
 /**
  * Columns read from the `public_titles` view. Anonymous visitors cannot read
@@ -16,7 +13,6 @@ export const PUBLIC_FEATURED_TITLE_COLUMNS = [
   'title_image',
   'tagline',
   'genre',
-  'content_format',
   'story_author',
 ] as const;
 
@@ -28,19 +24,20 @@ export interface PublicFeaturedTitle {
   title_image: string | null;
   tagline: string | null;
   genre: string[] | string | null;
-  content_format: string | null;
   story_author: string | null;
 }
 
-export type FeaturedWithTitle = Featured & {
+/** Only the fields the marketing site renders. `featured.note` is editorial and never requested. */
+export interface FeaturedWithTitle {
+  id: string;
   titles: PublicFeaturedTitle;
-};
+}
 
-type FeaturedRowWithOptionalTitle = Featured & {
+type FeaturedRowWithOptionalTitle = Omit<FeaturedWithTitle, 'titles'> & {
   titles: PublicFeaturedTitle | null;
 };
 
-const FEATURED_SELECT = `*, titles:public_titles(${PUBLIC_FEATURED_TITLE_COLUMNS.join(',')})`;
+export const FEATURED_SELECT = `id,titles:public_titles(${PUBLIC_FEATURED_TITLE_COLUMNS.join(',')})`;
 
 // Fisher-Yates shuffle helper
 function shuffleArray<T>(array: T[]): T[] {

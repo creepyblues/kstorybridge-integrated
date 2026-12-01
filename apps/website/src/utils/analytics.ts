@@ -11,6 +11,7 @@ declare global {
     dataLayer?: unknown[];
     KSB_ANALYTICS_ENABLED?: boolean;
     KSB_ANALYTICS_INTERNAL?: boolean;
+    KSB_ANALYTICS_INTERNAL_URL_HANDOFF?: boolean;
   }
 }
 

@@ -2,9 +2,10 @@
  * Builds the dashboard URL for a public title redirect
  * (kstorybridge.com/titles/:slug -> dashboard.kstorybridge.com/titles/:slug).
  *
- * The redirect crosses origins, so anything the dashboard needs must travel in
- * the URL. Only an explicit allowlist of attribution parameters is forwarded;
- * every other query parameter is dropped.
+ * Used by the /titles/:slug redirect (which forwards the visitor's campaign
+ * parameters) and by catalog cards (which link to the clean URL). Only an
+ * explicit allowlist of attribution parameters is ever forwarded; every other
+ * query parameter is dropped.
  */
 
 const FORWARDED_PARAM_NAMES = new Set([
@@ -31,15 +32,19 @@ export interface TitleRedirectInput {
   slug: string;
   /** `window.location.search` of the website request */
   search?: string;
-  /** True when this browser is marked as internal traffic on the website */
-  internalTraffic?: boolean;
+  /**
+   * True only when the internal-traffic marker has to travel in the URL because
+   * the two hosts cannot share the marker cookie (localhost, preview hosts).
+   * On production hosts the cookie carries it and links stay clean.
+   */
+  carryInternalMarker?: boolean;
 }
 
 export const buildDashboardTitleUrl = ({
   dashboardUrl,
   slug,
   search = '',
-  internalTraffic = false,
+  carryInternalMarker = false,
 }: TitleRedirectInput): string => {
   const incoming = new URLSearchParams(search);
   const forwarded = new URLSearchParams();
@@ -48,9 +53,8 @@ export const buildDashboardTitleUrl = ({
     if (isForwardedParam(name)) forwarded.append(name, value);
   });
 
-  // localStorage is per-origin, so the website's internal marker cannot follow
-  // the visitor to the dashboard unless it is carried in the URL.
-  if (internalTraffic || incoming.get(INTERNAL_TRAFFIC_PARAM) === '1') {
+  // The dashboard consumes this parameter and removes it from its address bar.
+  if (carryInternalMarker) {
     forwarded.set(INTERNAL_TRAFFIC_PARAM, '1');
   }
 

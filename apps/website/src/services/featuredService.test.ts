@@ -21,7 +21,6 @@ const publicTitle = {
   title_image: 'https://example.com/evergreen.jpg',
   tagline: null,
   genre: ['romance'],
-  content_format: 'webtoon',
   story_author: 'Author',
 };
 
@@ -50,6 +49,19 @@ describe('featuredService.getFeaturedTitles', () => {
     const select = query.select.mock.calls[0][0] as string;
     expect(select).not.toContain('pitch');
     expect(select).not.toContain('creator_id');
+  });
+
+  it('requests only the fields the site renders, not editorial featured columns', async () => {
+    query.order.mockResolvedValue({ data: [], error: null });
+
+    await featuredService.getFeaturedTitles();
+
+    const select = query.select.mock.calls[0][0] as string;
+    expect(select).toBe(
+      'id,titles:public_titles(title_id,slug,title_name_en,title_name_kr,title_image,tagline,genre,story_author)'
+    );
+    expect(select).not.toContain('*');
+    expect(select).not.toContain('note');
   });
 
   it('returns featured rows with their public title', async () => {

@@ -58,7 +58,7 @@ function TitleSlugRedirect() {
         dashboardUrl: DASHBOARD_URL,
         slug,
         search: window.location.search,
-        internalTraffic: window.KSB_ANALYTICS_INTERNAL === true,
+        carryInternalMarker: window.KSB_ANALYTICS_INTERNAL_URL_HANDOFF === true,
       })
     );
   }, [slug]);

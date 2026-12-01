@@ -65,15 +65,15 @@ describe('buildDashboardTitleUrl', () => {
     expect(url.searchParams.get('utm_campaign')).toBe('spring launch & more');
   });
 
-  it('carries the internal-traffic marker when the website browser is marked internal', () => {
+  it('carries the internal marker only when the hosts cannot share the marker cookie', () => {
     const url = new URL(
-      buildDashboardTitleUrl({ dashboardUrl, slug: 'evergreen', internalTraffic: true })
+      buildDashboardTitleUrl({ dashboardUrl, slug: 'evergreen', carryInternalMarker: true })
     );
 
     expect(url.searchParams.get('analytics_internal')).toBe('1');
   });
 
-  it('carries the internal-traffic marker when it is requested in the URL', () => {
+  it('never forwards a marker parameter from the incoming URL', () => {
     const url = new URL(
       buildDashboardTitleUrl({
         dashboardUrl,
@@ -82,20 +82,14 @@ describe('buildDashboardTitleUrl', () => {
       })
     );
 
-    expect(url.searchParams.get('analytics_internal')).toBe('1');
+    expect(url.searchParams.has('analytics_internal')).toBe(false);
     expect(url.searchParams.get('utm_source')).toBe('internal_qa');
   });
 
-  it('does not mark ordinary visitors as internal', () => {
-    const url = new URL(
-      buildDashboardTitleUrl({
-        dashboardUrl,
-        slug: 'evergreen',
-        search: '?analytics_internal=0&utm_source=x',
-      })
+  it('builds a clean, shareable URL for catalog links', () => {
+    expect(buildDashboardTitleUrl({ dashboardUrl, slug: 'evergreen' })).toBe(
+      'https://dashboard.kstorybridge.com/titles/evergreen'
     );
-
-    expect(url.searchParams.has('analytics_internal')).toBe(false);
   });
 
   it('encodes the slug and tolerates a trailing slash on the dashboard URL', () => {

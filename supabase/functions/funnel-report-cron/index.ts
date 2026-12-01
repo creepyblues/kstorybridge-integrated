@@ -427,7 +427,8 @@ function generateFunnelReport(
   productInstrumentationLive: boolean,
   commercialInstrumentationLive: boolean,
   window: ReportingWindow,
-  days: number
+  days: number,
+  excludedUserIds: readonly string[]
 ): { markdown: string; alerts: string[] } {
   const alerts: string[] = []
 
@@ -594,7 +595,7 @@ ${signupReconciliation.map(row => `| ${row.accountType === 'buyer' ? 'Buyer' : '
 
 Supabase profile creation is the signup source of truth. GA4 counts are used to validate behavioral instrumentation, not to determine how many accounts exist. Active admin accounts and accounts flagged internal (\`app_metadata.internal_traffic\`) are excluded from the profile totals. Staff accounts that are neither remain included, so these totals are an external-user estimate.
 
-${renderCoverageNotes(window)}
+${renderCoverageNotes(window, excludedUserIds)}
 ${instrumentationLive
   ? 'The canonical auth event contract was live before this full reporting window, so differences are treated as tracking drift.'
   : 'The canonical auth event contract was not live for this full reporting window. GA zeros are therefore **not** interpreted as zero signups, conversion alerts that depend on `signup_completed` are suppressed, and the comparison is informational only.'}
@@ -1218,7 +1219,8 @@ serve(async (req) => {
       productInstrumentationLive,
       commercialInstrumentationLive,
       window,
-      days
+      days,
+      reportExclusions.userIds
     )
 
     // Get today's date for report

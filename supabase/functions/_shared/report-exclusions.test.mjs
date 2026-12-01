@@ -4,8 +4,19 @@ import test from 'node:test'
 import {
   isInternalTrafficMetadata,
   listInternalTrafficUsers,
+  ReportExclusionLookupError,
   resolveReportExclusions,
 } from './report-exclusions.ts'
+
+const lookupFailure = (stage, reason) => error => {
+  assert.ok(error instanceof ReportExclusionLookupError)
+  assert.equal(error.code, 'report_exclusion_lookup_failed')
+  assert.equal(error.stage, stage)
+  assert.equal(error.reason, reason)
+  // Safe to log: fixed strings only, never upstream text, an email or an id.
+  assert.equal(error.message, `report_exclusion_lookup_failed: stage=${stage} reason=${reason}`)
+  return true
+}
 
 function createClient({ admins = [], adminError = null, pages = [[]], listError = null } = {}) {
   const calls = { listUsers: [], adminQuery: [] }
@@ -107,7 +118,7 @@ test('fails closed when the auth lookup errors', async () => {
 
   await assert.rejects(
     () => listInternalTrafficUsers(client),
-    /Failed to resolve internal accounts: service unavailable/
+    lookupFailure('auth', 'query_error')
   )
 })
 
@@ -117,7 +128,7 @@ test('fails closed when the auth lookup returns no user list', async () => {
 
   await assert.rejects(
     () => listInternalTrafficUsers(client),
-    /Failed to resolve internal accounts: auth user list unavailable/
+    lookupFailure('auth', 'no_user_list')
   )
 })
 
@@ -126,18 +137,20 @@ test('fails closed instead of truncating when the scan exceeds its page limit', 
 
   await assert.rejects(
     () => listInternalTrafficUsers(client, { perPage: 1, maxPages: 2 }),
-    /auth user scan exceeded its page limit/
+    lookupFailure('auth', 'page_limit_exceeded')
   )
 })
 
-test('combines active admins and flagged accounts into one de-duplicated email set', async () => {
+test('combines active admins and flagged accounts into de-duplicated id and email sets', async () => {
+  const adminAuthUser = { id: 'admin-auth-id', email: 'ADMIN@kstorybridge.com', app_metadata: {} }
   const client = createClient({
     admins: [
       { email: ' Admin@KStoryBridge.com' },
       { email: null },
       { email: 'qa.agent@example.com' },
+      { email: 'no.auth.account@kstorybridge.com' },
     ],
-    pages: [[qaUser, customer]],
+    pages: [[qaUser, customer, adminAuthUser]],
   })
 
   const result = await resolveReportExclusions(client)
@@ -145,10 +158,52 @@ test('combines active admins and flagged accounts into one de-duplicated email s
   assert.deepEqual(client.calls.adminQuery, [
     { table: 'admin', columns: 'email', column: 'active', value: true },
   ])
-  assert.deepEqual(result.adminEmails, ['admin@kstorybridge.com', 'qa.agent@example.com'])
+  assert.deepEqual(result.adminEmails, [
+    'admin@kstorybridge.com',
+    'qa.agent@example.com',
+    'no.auth.account@kstorybridge.com',
+  ])
   assert.deepEqual(result.internalEmails, ['qa.agent@example.com'])
-  assert.deepEqual(result.emails, ['admin@kstorybridge.com', 'qa.agent@example.com'])
   assert.deepEqual(result.internalUserIds, [qaUser.id])
+  // Admin emails are matched to auth accounts case-insensitively.
+  assert.deepEqual(result.adminUserIds.sort(), [qaUser.id, 'admin-auth-id'].sort())
+  // Stable key: flagged ids plus admin auth ids, each once.
+  assert.deepEqual(result.userIds.sort(), [qaUser.id, 'admin-auth-id'].sort())
+  // Email fallback keeps an admin that has no auth account.
+  assert.deepEqual(result.emails.sort(), [
+    'admin@kstorybridge.com',
+    'no.auth.account@kstorybridge.com',
+    'qa.agent@example.com',
+  ])
+  assert.equal(result.userIds.includes(customer.id), false)
+})
+
+test('resolves with exactly one admin query and one auth scan', async () => {
+  const client = createClient({ admins: [{ email: 'admin@kstorybridge.com' }], pages: [[qaUser, customer]] })
+
+  await resolveReportExclusions(client)
+
+  assert.equal(client.calls.adminQuery.length, 1)
+  assert.deepEqual(client.calls.listUsers.map(call => call.page), [1])
+})
+
+test('keeps a flagged user that has no email excluded by id', async () => {
+  const client = createClient({ pages: [[{ id: 'no-email', app_metadata: { internal_traffic: true } }]] })
+
+  const result = await resolveReportExclusions(client)
+
+  assert.deepEqual(result.userIds, ['no-email'])
+  assert.deepEqual(result.emails, [])
+})
+
+test('fails closed when the admin or auth client throws instead of returning an error', async () => {
+  const throwingAdmin = createClient()
+  throwingAdmin.from = () => ({ select: () => ({ eq: async () => { throw new Error('socket: admin@kstorybridge.com') } }) })
+  await assert.rejects(() => resolveReportExclusions(throwingAdmin), lookupFailure('admin', 'query_error'))
+
+  const throwingAuth = createClient()
+  throwingAuth.auth.admin.listUsers = async () => { throw new Error('socket: 5ab0754d') }
+  await assert.rejects(() => resolveReportExclusions(throwingAuth), lookupFailure('auth', 'query_error'))
 })
 
 test('never excludes an ordinary customer', async () => {
@@ -157,6 +212,7 @@ test('never excludes an ordinary customer', async () => {
   const result = await resolveReportExclusions(client)
 
   assert.deepEqual(result.emails, [])
+  assert.deepEqual(result.userIds, [])
   assert.deepEqual(result.internalUserIds, [])
 })
 
@@ -165,7 +221,7 @@ test('fails closed when the admin lookup errors', async () => {
 
   await assert.rejects(
     () => resolveReportExclusions(client),
-    /Failed to load active admins: permission denied/
+    lookupFailure('admin', 'query_error')
   )
   assert.equal(client.calls.listUsers.length, 0)
 })
@@ -178,6 +234,6 @@ test('fails closed when admins load but the auth lookup errors', async () => {
 
   await assert.rejects(
     () => resolveReportExclusions(client),
-    /Failed to resolve internal accounts: timeout/
+    lookupFailure('auth', 'query_error')
   )
 })

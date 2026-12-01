@@ -14,9 +14,18 @@ import {
 } from '../_shared/analytics-app-breakdown.ts'
 import { renderWeeklyOperatingScorecard } from '../_shared/analytics-operating-scorecard.ts'
 import {
+  ReportExclusionLookupError,
   resolveReportExclusions,
   type ReportExclusionClient,
 } from '../_shared/report-exclusions.ts'
+import {
+  countAuthoritativeInterest,
+  countAuthoritativeSignups,
+  countAuthoritativeTitleWorkflow,
+  ReportCountError,
+  type ReportCountClient,
+} from '../_shared/report-authoritative-counts.ts'
+import { renderCoverageNotes } from '../_shared/report-coverage-notes.ts'
 import {
   acquisitionDeclineAlerts,
   missingProductEventAlerts,
@@ -135,144 +144,6 @@ interface ReportRunClaim {
   report_run_id: string
   should_execute: boolean
   run_status: string
-}
-
-async function getAuthoritativeSignupCounts(
-  supabaseUrl: string,
-  serviceRoleKey: string,
-  window: ReportingWindow
-): Promise<SignupCounts> {
-  const supabase = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  })
-  const { emails: excludedEmails } = await resolveReportExclusions(
-    supabase as unknown as ReportExclusionClient
-  )
-
-  const countExternalProfiles = async (
-    table: 'user_buyers' | 'user_creators'
-  ): Promise<number> => {
-    const baseQuery = () => supabase
-      .from(table)
-      .select('id', { count: 'exact', head: true })
-      .gte('created_at', window.start.toISOString())
-      .lt('created_at', window.endExclusive.toISOString())
-
-    const [allResult, adminResult] = await Promise.all([
-      baseQuery(),
-      excludedEmails.length > 0
-        ? baseQuery().in('email', excludedEmails)
-        : Promise.resolve({ count: 0, error: null }),
-    ])
-    if (allResult.error) throw new Error(`Failed to count ${table}: ${allResult.error.message}`)
-    if (adminResult.error) {
-      throw new Error(`Failed to exclude admin and internal accounts from ${table}: ${adminResult.error.message}`)
-    }
-    return Math.max((allResult.count ?? 0) - (adminResult.count ?? 0), 0)
-  }
-
-  const [buyer, creator] = await Promise.all([
-    countExternalProfiles('user_buyers'),
-    countExternalProfiles('user_creators'),
-  ])
-
-  return { buyer, creator }
-}
-
-async function getAuthoritativeTitleWorkflowCounts(
-  supabaseUrl: string,
-  serviceRoleKey: string,
-  window: ReportingWindow
-): Promise<TitleWorkflowCounts> {
-  const supabase = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  })
-  const { emails: excludedEmails } = await resolveReportExclusions(
-    supabase as unknown as ReportExclusionClient
-  )
-  const { data: adminCreators, error: creatorError } = excludedEmails.length > 0
-    ? await supabase.from('user_creators').select('id').in('email', excludedEmails)
-    : { data: [], error: null }
-  if (creatorError) throw new Error(`Failed to resolve admin and internal creator IDs: ${creatorError.message}`)
-  const adminCreatorIds = (adminCreators ?? []).map(creator => creator.id)
-
-  const countExternalOutcomes = async (
-    table: 'title_drafts' | 'titles',
-    timestamp: 'created_at' | 'submitted_at' | 'approved_at',
-    linkedOnly = false
-  ): Promise<number> => {
-    const baseQuery = () => {
-      let query = supabase
-        .from(table)
-        .select(table === 'titles' ? 'title_id' : 'id', { count: 'exact', head: true })
-        .gte(timestamp, window.start.toISOString())
-        .lt(timestamp, window.endExclusive.toISOString())
-      if (linkedOnly && table === 'title_drafts') {
-        query = query.not('published_title_id', 'is', null)
-      }
-      return query
-    }
-
-    const [allResult, adminResult] = await Promise.all([
-      baseQuery(),
-      adminCreatorIds.length > 0
-        ? baseQuery().in('creator_id', adminCreatorIds)
-        : Promise.resolve({ count: 0, error: null }),
-    ])
-    if (allResult.error) {
-      throw new Error(`Failed to count ${table}.${timestamp}: ${allResult.error.message}`)
-    }
-    if (adminResult.error) {
-      throw new Error(`Failed to exclude admin and internal accounts from ${table}.${timestamp}: ${adminResult.error.message}`)
-    }
-    return Math.max((allResult.count ?? 0) - (adminResult.count ?? 0), 0)
-  }
-
-  const [draftCreated, submitted, approved, published] = await Promise.all([
-    countExternalOutcomes('title_drafts', 'created_at'),
-    countExternalOutcomes('title_drafts', 'submitted_at'),
-    countExternalOutcomes('title_drafts', 'approved_at'),
-    countExternalOutcomes('title_drafts', 'approved_at', true),
-  ])
-
-  return {
-    draft_created: draftCreated,
-    submitted,
-    approved,
-    published,
-  }
-}
-
-async function getAuthoritativeInterestCount(
-  supabaseUrl: string,
-  serviceRoleKey: string,
-  window: ReportingWindow
-): Promise<number> {
-  const supabase = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  })
-  const { emails: excludedEmails } = await resolveReportExclusions(
-    supabase as unknown as ReportExclusionClient
-  )
-  const baseQuery = () => supabase
-    .from('title_interests')
-    .select('id', { count: 'exact', head: true })
-    .gte('created_at', window.start.toISOString())
-    .lt('created_at', window.endExclusive.toISOString())
-  const [allResult, adminResult] = await Promise.all([
-    baseQuery(),
-    excludedEmails.length > 0
-      ? baseQuery().in('buyer_email', excludedEmails)
-      : Promise.resolve({ count: 0, error: null }),
-  ])
-
-  if (allResult.error) {
-    throw new Error(`Failed to count title interests: ${allResult.error.message}`)
-  }
-  if (adminResult.error) {
-    throw new Error(`Failed to exclude admin and internal accounts from title interests: ${adminResult.error.message}`)
-  }
-  return Math.max((allResult.count ?? 0) - (adminResult.count ?? 0), 0)
 }
 
 // Generate JWT for Google API authentication
@@ -723,6 +594,7 @@ ${signupReconciliation.map(row => `| ${row.accountType === 'buyer' ? 'Buyer' : '
 
 Supabase profile creation is the signup source of truth. GA4 counts are used to validate behavioral instrumentation, not to determine how many accounts exist. Active admin accounts and accounts flagged internal (\`app_metadata.internal_traffic\`) are excluded from the profile totals. Staff accounts that are neither remain included, so these totals are an external-user estimate.
 
+${renderCoverageNotes(window)}
 ${instrumentationLive
   ? 'The canonical auth event contract was live before this full reporting window, so differences are treated as tracking drift.'
   : 'The canonical auth event contract was not live for this full reporting window. GA zeros are therefore **not** interpreted as zero signups, conversion alerts that depend on `signup_completed` are suppressed, and the comparison is informational only.'}
@@ -750,7 +622,7 @@ Publication currently shows all external-creator catalog rows created in the win
 |---------|--------------------:|----------:|---------:|--------|
 | Buyer interest submitted | ${interestReconciliation.authoritativeCount} | ${interestReconciliation.gaEventCount} | ${interestReconciliation.variance > 0 ? '+' : ''}${interestReconciliation.variance} | ${formatOutcomeStatus(interestReconciliation.status)} |
 
-\`title_interests.created_at\` is the source of truth for a newly created buyer-interest outcome. Active admin and internal-flagged buyers are excluded. A duplicate submission can refresh its note but does not create another outcome, team notification, or GA event.
+\`title_interests.created_at\` is the source of truth for a newly created buyer-interest outcome. Active admin and internal-flagged buyers are excluded by email, because an interest row stores only the buyer's email: a row recorded under an address that is no longer the account's auth or profile email stays counted. A duplicate submission can refresh its note but does not create another outcome, team notification, or GA event.
 
 ${interestInstrumentationLive
   ? 'The canonical buyer-interest event was live before this full window, so differences are treated as tracking drift.'
@@ -1251,10 +1123,19 @@ serve(async (req) => {
       websiteAcquisitionResponse.rows
     )
 
-    const authoritativeSignupCounts = await getAuthoritativeSignupCounts(
-      supabaseUrl,
-      supabaseServiceRoleKey,
-      window
+    // Resolve the excluded identities once and reuse them for every
+    // authoritative count, so all three totals leave out the same accounts.
+    const reportDataClient = createClient(supabaseUrl, supabaseServiceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    })
+    const reportExclusions = await resolveReportExclusions(
+      reportDataClient as unknown as ReportExclusionClient
+    )
+    const reportCountClient = reportDataClient as unknown as ReportCountClient
+    const authoritativeSignupCounts = await countAuthoritativeSignups(
+      reportCountClient,
+      window,
+      reportExclusions
     )
     const instrumentationLive = isInstrumentationLiveForWindow(
       Deno.env.get('ANALYTICS_AUTH_CONTRACT_LIVE_AT'),
@@ -1265,10 +1146,10 @@ serve(async (req) => {
       gaSignupCounts,
       instrumentationLive
     )
-    const authoritativeTitleWorkflowCounts = await getAuthoritativeTitleWorkflowCounts(
-      supabaseUrl,
-      supabaseServiceRoleKey,
-      window
+    const authoritativeTitleWorkflowCounts = await countAuthoritativeTitleWorkflow(
+      reportCountClient,
+      window,
+      reportExclusions
     )
     const titleClientInstrumentationLive = isInstrumentationLiveForWindow(
       Deno.env.get('ANALYTICS_TITLE_CLIENT_CONTRACT_LIVE_AT'),
@@ -1285,10 +1166,10 @@ serve(async (req) => {
       titleServerInstrumentationLive,
       titleServerInstrumentationLive
     )
-    const authoritativeInterestCount = await getAuthoritativeInterestCount(
-      supabaseUrl,
-      supabaseServiceRoleKey,
-      window
+    const authoritativeInterestCount = await countAuthoritativeInterest(
+      reportCountClient,
+      window,
+      reportExclusions
     )
     const interestInstrumentationLive = isInstrumentationLiveForWindow(
       Deno.env.get('ANALYTICS_INTEREST_CONTRACT_LIVE_AT'),
@@ -1389,7 +1270,20 @@ serve(async (req) => {
       }
     )
 
-  } catch {
+  } catch (error) {
+    // `fail_analytics_report_run` accepts only its two controlled run codes, so
+    // the audit row keeps `report_generation_failed`. The specific cause is
+    // logged here. Both error types build their message from fixed strings and
+    // a table name only: no email, user id, or upstream error text.
+    if (error instanceof ReportExclusionLookupError) {
+      console.error(
+        `[funnel-report-cron] ${error.code} stage=${error.stage} reason=${error.reason}`
+      )
+    } else if (error instanceof ReportCountError) {
+      console.error(
+        `[funnel-report-cron] ${error.code} table=${error.table} reason=${error.reason}`
+      )
+    }
     if (claimedRunId && auditClient) {
       await auditClient.rpc('fail_analytics_report_run', {
         p_report_run_id: claimedRunId,

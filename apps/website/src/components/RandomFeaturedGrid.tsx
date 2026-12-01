@@ -27,6 +27,7 @@ const shuffle = <T,>(arr: T[]): T[] => {
 const RandomFeaturedGrid = ({ className = "", count = 6 }: RandomFeaturedGridProps) => {
   const [featuredTitles, setFeaturedTitles] = useState<FeaturedWithTitle[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -34,13 +35,14 @@ const RandomFeaturedGrid = ({ className = "", count = 6 }: RandomFeaturedGridPro
     const load = async () => {
       try {
         setLoading(true);
+        setLoadFailed(false);
         const all = await featuredService.getFeaturedTitles();
         const candidates = shuffle(all).filter((f) => Boolean(f.titles?.title_image));
 
         const validations = await Promise.all(
           candidates.map(async (item) => ({
             item,
-            ok: await checkImage(item.titles!.title_image as string),
+            ok: await checkImage(item.titles.title_image as string),
           }))
         );
 
@@ -52,6 +54,7 @@ const RandomFeaturedGrid = ({ className = "", count = 6 }: RandomFeaturedGridPro
         if (!cancelled) setFeaturedTitles(valid);
       } catch (error) {
         console.error('Error loading random featured titles:', error);
+        if (!cancelled) setLoadFailed(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -72,6 +75,14 @@ const RandomFeaturedGrid = ({ className = "", count = 6 }: RandomFeaturedGridPro
     );
   }
 
+  if (loadFailed) {
+    return (
+      <div role="alert" className={`text-center text-midnight-ink-600 py-8 ${className}`}>
+        Featured titles are temporarily unavailable. Please try again shortly.
+      </div>
+    );
+  }
+
   if (featuredTitles.length === 0) {
     return (
       <div className={`text-center text-midnight-ink-600 py-8 ${className}`}>
@@ -84,7 +95,7 @@ const RandomFeaturedGrid = ({ className = "", count = 6 }: RandomFeaturedGridPro
     <div className={className}>
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-6">
         {featuredTitles.map((featured) => {
-          const title = featured.titles as typeof featured.titles & { story_author?: string | null };
+          const title = featured.titles;
           return (
             <Card
               key={featured.id}
@@ -93,7 +104,7 @@ const RandomFeaturedGrid = ({ className = "", count = 6 }: RandomFeaturedGridPro
               <div className="aspect-[3/4] bg-gradient-to-br from-porcelain-blue-100 to-hanok-teal-100 relative overflow-hidden">
                 <img
                   src={title.title_image as string}
-                  alt={title.title_name_en || title.title_name_kr}
+                  alt={title.title_name_en || title.title_name_kr || 'Featured title'}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                   loading="lazy"
                 />

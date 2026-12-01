@@ -1,6 +1,41 @@
 # Vercel Deployment Architecture
 
-**Last Updated**: 2025-12-17
+**Last Updated**: 2026-12-01 (staging correction below; the rest of the document dates from 2025-12-17)
+
+> ## ⚠️ Correction (verified 2026-12-01): staging deploys automatically from `v2`
+>
+> Sections of this document that describe `dashboard-staging` and `creator-staging` as
+> **manual deploy only** (`"v2": false`, "Manual via `vercel` CLI") are out of date.
+>
+> **Current behaviour**
+>
+> | Event | What deploys |
+> |---|---|
+> | Push to a PR/feature branch | Preview deployments of `kstorybridge-website`, `kstorybridge-dashboard` and `creator` on `*.vercel.app`. No staging or production host changes. |
+> | Push or merge to `v2` | **Automatic** deployment of `dashboard-staging` and `creator-staging` (dashboard-staging.kstorybridge.com, creator-staging.kstorybridge.com). The website does **not** deploy from `v2` and has no staging project. |
+> | Push or merge to `main` | **Automatic** production deployment of `kstorybridge-website`, `kstorybridge-dashboard` and `creator`, each subject to the turbo-ignore step. |
+>
+> So merging a PR into `v2` **is** the staging deployment; there is no separate manual step.
+> A manual `vercel --prod` against a staging project is still possible but is not required.
+>
+> **Evidence (read-only, 2026-12-01)**
+>
+> - Vercel project settings: `dashboard-staging` and `creator-staging` have Production Branch
+>   `v2`, Git deployments enabled, and no Ignored Build Step command. `kstorybridge-dashboard`
+>   and `kstorybridge-website` have Production Branch `main` and the ignore step
+>   `cd ../.. && bash scripts/vercel-ignore-turbo.sh`.
+> - Repository: `apps/dashboard/vercel.json` and `apps/creator/vercel.json` set
+>   `git.deploymentEnabled.v2: true` (changed in commit `89859678`); `apps/website/vercel.json`
+>   sets `v2: false`.
+> - GitHub deployment records, 2026-09-05: merges into `v2` at `82386d79`, `e9b77380` and
+>   `5a32a248` were each followed within about two minutes by `vercel[bot]` deployments of both
+>   staging projects.
+>
+> **Things to know about staging**
+>
+> - Staging hosts are classified as internal analytics traffic by hostname and do not collect
+>   analytics, so they cannot be used to verify external traffic classification.
+> - Website changes can only be exercised before production on the PR's preview URL.
 
 This document provides a complete reference for the KStoryBridge Vercel deployment architecture, including the mapping of app directories to Vercel projects and how deployment control works.
 
@@ -27,7 +62,7 @@ The KStoryBridge monorepo uses a **6 Vercel projects, 4 app directories** archit
 
 This architecture allows for:
 - ✅ Separate staging and production deployments
-- ✅ Manual staging deployments for testing
+- ✅ Automatic staging deployments from `v2` (see correction above)
 - ✅ Automatic production deployments with selective builds
 - ✅ Branch-based deployment control (v2 = staging, main = production)
 

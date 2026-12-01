@@ -131,7 +131,7 @@ apps/{app}/src/
 
 ### Deployment
 
-- **`v2` branch**: Staging (manual deploy only, auto-deploy disabled)
+- **`v2` branch**: Staging. Pushing or merging to `v2` **auto-deploys** `dashboard-staging` and `creator-staging`; the website does not deploy from `v2` (verified 2026-12-01, see the correction at the top of the deployment guide)
 - **`main` branch**: Production (auto-deploy with selective builds via turbo-ignore)
 - **Branch protection**: `main` requires PRs, direct pushes blocked
 - All development happens on `v2`, then PR to `main` for production

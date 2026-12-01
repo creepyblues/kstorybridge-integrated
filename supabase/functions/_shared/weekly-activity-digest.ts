@@ -31,6 +31,9 @@ export interface AuthUserRecord {
   email: string | null
   created_at: string | null
   last_sign_in_at: string | null
+  // True when the auth user's app_metadata.internal_traffic is boolean true
+  // (QA and agent accounts that do not match an internal email pattern).
+  internal_traffic?: boolean
 }
 
 export interface ProfileRecord {
@@ -84,7 +87,7 @@ function toPerson(
     tier: profile?.tier ?? null,
     accountType: profile?.account_type ?? null,
     at,
-    internal: isInternalEmail(email),
+    internal: isInternalEmail(email) || user.internal_traffic === true,
   }
 }
 

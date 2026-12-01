@@ -14,6 +14,10 @@ import {
 } from '../_shared/analytics-app-breakdown.ts'
 import { renderWeeklyOperatingScorecard } from '../_shared/analytics-operating-scorecard.ts'
 import {
+  resolveReportExclusions,
+  type ReportExclusionClient,
+} from '../_shared/report-exclusions.ts'
+import {
   acquisitionDeclineAlerts,
   missingProductEventAlerts,
   percentageChange,
@@ -141,15 +145,9 @@ async function getAuthoritativeSignupCounts(
   const supabase = createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   })
-  const { data: admins, error: adminError } = await supabase
-    .from('admin')
-    .select('email')
-    .eq('active', true)
-
-  if (adminError) throw new Error(`Failed to load active admins: ${adminError.message}`)
-  const adminEmails = (admins ?? [])
-    .map(admin => admin.email?.trim().toLowerCase())
-    .filter((email): email is string => Boolean(email))
+  const { emails: excludedEmails } = await resolveReportExclusions(
+    supabase as unknown as ReportExclusionClient
+  )
 
   const countExternalProfiles = async (
     table: 'user_buyers' | 'user_creators'
@@ -162,13 +160,13 @@ async function getAuthoritativeSignupCounts(
 
     const [allResult, adminResult] = await Promise.all([
       baseQuery(),
-      adminEmails.length > 0
-        ? baseQuery().in('email', adminEmails)
+      excludedEmails.length > 0
+        ? baseQuery().in('email', excludedEmails)
         : Promise.resolve({ count: 0, error: null }),
     ])
     if (allResult.error) throw new Error(`Failed to count ${table}: ${allResult.error.message}`)
     if (adminResult.error) {
-      throw new Error(`Failed to exclude active admins from ${table}: ${adminResult.error.message}`)
+      throw new Error(`Failed to exclude admin and internal accounts from ${table}: ${adminResult.error.message}`)
     }
     return Math.max((allResult.count ?? 0) - (adminResult.count ?? 0), 0)
   }
@@ -189,19 +187,13 @@ async function getAuthoritativeTitleWorkflowCounts(
   const supabase = createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   })
-  const { data: admins, error: adminError } = await supabase
-    .from('admin')
-    .select('email')
-    .eq('active', true)
-  if (adminError) throw new Error(`Failed to load active admins: ${adminError.message}`)
-
-  const adminEmails = (admins ?? [])
-    .map(admin => admin.email?.trim().toLowerCase())
-    .filter((email): email is string => Boolean(email))
-  const { data: adminCreators, error: creatorError } = adminEmails.length > 0
-    ? await supabase.from('user_creators').select('id').in('email', adminEmails)
+  const { emails: excludedEmails } = await resolveReportExclusions(
+    supabase as unknown as ReportExclusionClient
+  )
+  const { data: adminCreators, error: creatorError } = excludedEmails.length > 0
+    ? await supabase.from('user_creators').select('id').in('email', excludedEmails)
     : { data: [], error: null }
-  if (creatorError) throw new Error(`Failed to resolve admin creator IDs: ${creatorError.message}`)
+  if (creatorError) throw new Error(`Failed to resolve admin and internal creator IDs: ${creatorError.message}`)
   const adminCreatorIds = (adminCreators ?? []).map(creator => creator.id)
 
   const countExternalOutcomes = async (
@@ -231,7 +223,7 @@ async function getAuthoritativeTitleWorkflowCounts(
       throw new Error(`Failed to count ${table}.${timestamp}: ${allResult.error.message}`)
     }
     if (adminResult.error) {
-      throw new Error(`Failed to exclude admins from ${table}.${timestamp}: ${adminResult.error.message}`)
+      throw new Error(`Failed to exclude admin and internal accounts from ${table}.${timestamp}: ${adminResult.error.message}`)
     }
     return Math.max((allResult.count ?? 0) - (adminResult.count ?? 0), 0)
   }
@@ -259,15 +251,9 @@ async function getAuthoritativeInterestCount(
   const supabase = createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   })
-  const { data: admins, error: adminError } = await supabase
-    .from('admin')
-    .select('email')
-    .eq('active', true)
-  if (adminError) throw new Error(`Failed to load active admins: ${adminError.message}`)
-
-  const adminEmails = (admins ?? [])
-    .map(admin => admin.email?.trim().toLowerCase())
-    .filter((email): email is string => Boolean(email))
+  const { emails: excludedEmails } = await resolveReportExclusions(
+    supabase as unknown as ReportExclusionClient
+  )
   const baseQuery = () => supabase
     .from('title_interests')
     .select('id', { count: 'exact', head: true })
@@ -275,8 +261,8 @@ async function getAuthoritativeInterestCount(
     .lt('created_at', window.endExclusive.toISOString())
   const [allResult, adminResult] = await Promise.all([
     baseQuery(),
-    adminEmails.length > 0
-      ? baseQuery().in('buyer_email', adminEmails)
+    excludedEmails.length > 0
+      ? baseQuery().in('buyer_email', excludedEmails)
       : Promise.resolve({ count: 0, error: null }),
   ])
 
@@ -284,7 +270,7 @@ async function getAuthoritativeInterestCount(
     throw new Error(`Failed to count title interests: ${allResult.error.message}`)
   }
   if (adminResult.error) {
-    throw new Error(`Failed to exclude admins from title interests: ${adminResult.error.message}`)
+    throw new Error(`Failed to exclude admin and internal accounts from title interests: ${adminResult.error.message}`)
   }
   return Math.max((allResult.count ?? 0) - (adminResult.count ?? 0), 0)
 }
@@ -735,7 +721,7 @@ ${websiteAcquisitionSection}
 |--------------|------------------:|-------------------:|---------:|--------|
 ${signupReconciliation.map(row => `| ${row.accountType === 'buyer' ? 'Buyer' : 'Creator'} | ${row.authoritativeProfiles} | ${row.gaCompletedUsers} | ${row.variance > 0 ? '+' : ''}${row.variance} | ${formatReconciliationStatus(row.status)} |`).join('\n')}
 
-Supabase profile creation is the signup source of truth. GA4 counts are used to validate behavioral instrumentation, not to determine how many accounts exist. Active admin accounts are excluded from the profile totals. Additional staff classification remains pending, so these totals are an external-user estimate.
+Supabase profile creation is the signup source of truth. GA4 counts are used to validate behavioral instrumentation, not to determine how many accounts exist. Active admin accounts and accounts flagged internal (\`app_metadata.internal_traffic\`) are excluded from the profile totals. Staff accounts that are neither remain included, so these totals are an external-user estimate.
 
 ${instrumentationLive
   ? 'The canonical auth event contract was live before this full reporting window, so differences are treated as tracking drift.'
@@ -747,7 +733,7 @@ ${instrumentationLive
 |----------------|-----------------------:|----------:|---------:|--------|
 ${titleWorkflowReconciliation.map(row => `| ${row.stage === 'draft_created' ? 'Draft created' : row.stage.charAt(0).toUpperCase() + row.stage.slice(1)} | ${row.authoritativeOutcomes} | ${row.gaEvents} | ${row.variance > 0 ? '+' : ''}${row.variance} | ${formatTitleWorkflowStatus(row.status)} |`).join('\n')}
 
-Draft creation, submission, and approval use \`title_drafts.created_at\`, \`submitted_at\`, and \`approved_at\` as their authoritative timestamps. GA event counts—not user counts—are compared because one creator may submit multiple titles. Active admin creators are excluded.
+Draft creation, submission, and approval use \`title_drafts.created_at\`, \`submitted_at\`, and \`approved_at\` as their authoritative timestamps. GA event counts—not user counts—are compared because one creator may submit multiple titles. Active admin and internal-flagged creators are excluded.
 
 ${titleClientInstrumentationLive
   ? 'The creator draft/submission contract was live before this full window, so client-event differences are enforceable.'
@@ -764,7 +750,7 @@ Publication currently shows all external-creator catalog rows created in the win
 |---------|--------------------:|----------:|---------:|--------|
 | Buyer interest submitted | ${interestReconciliation.authoritativeCount} | ${interestReconciliation.gaEventCount} | ${interestReconciliation.variance > 0 ? '+' : ''}${interestReconciliation.variance} | ${formatOutcomeStatus(interestReconciliation.status)} |
 
-\`title_interests.created_at\` is the source of truth for a newly created buyer-interest outcome. Active admin buyers are excluded. A duplicate submission can refresh its note but does not create another outcome, team notification, or GA event.
+\`title_interests.created_at\` is the source of truth for a newly created buyer-interest outcome. Active admin and internal-flagged buyers are excluded. A duplicate submission can refresh its note but does not create another outcome, team notification, or GA event.
 
 ${interestInstrumentationLive
   ? 'The canonical buyer-interest event was live before this full window, so differences are treated as tracking drift.'

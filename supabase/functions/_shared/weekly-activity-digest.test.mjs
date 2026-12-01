@@ -61,6 +61,27 @@ test('a brand-new account is a signup, never also a return', () => {
   assert.equal(digest.returns.length, 0)
 })
 
+test('accounts flagged internal in app_metadata are excluded even with an ordinary email', () => {
+  const digest = buildActivityDigest({
+    users: [
+      // QA/agent account on a public mail domain, flagged by service role
+      { email: 'agent.qa@gmail.com', created_at: '2026-07-08T10:00:00Z', last_sign_in_at: '2026-07-08T10:00:00Z', internal_traffic: true },
+      { email: 'returning.qa@gmail.com', created_at: '2026-05-01T10:00:00Z', last_sign_in_at: '2026-07-09T10:00:00Z', internal_traffic: true },
+      // Real customers: flag absent or false
+      { email: 'new@studio.com', created_at: '2026-07-08T11:00:00Z', last_sign_in_at: '2026-07-08T11:00:00Z' },
+      { email: 'back@studio.com', created_at: '2026-05-01T10:00:00Z', last_sign_in_at: '2026-07-09T11:00:00Z', internal_traffic: false },
+    ],
+    profilesByEmail: profiles([]),
+    windowStartMs: WINDOW_START,
+    windowEndMs: WINDOW_END,
+    topPages: [],
+  })
+  assert.deepEqual(digest.signups.map(p => p.email), ['new@studio.com'])
+  assert.deepEqual(digest.returns.map(p => p.email), ['back@studio.com'])
+  assert.equal(digest.internalSignups, 1)
+  assert.equal(digest.internalReturns, 1)
+})
+
 test('internal/team accounts are excluded from headline counts but tallied', () => {
   const digest = buildActivityDigest({
     users: [

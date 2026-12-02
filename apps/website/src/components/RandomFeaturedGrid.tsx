@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { Card, CardContent } from '@kstorybridge/ui';
 import { featuredService, type FeaturedWithTitle } from '../services/featuredService';
+import { getDashboardUrl } from '../config/urls';
+import { buildDashboardTitleUrl } from '../utils/titleRedirect';
 
 interface RandomFeaturedGridProps {
   className?: string;
@@ -27,6 +29,7 @@ const shuffle = <T,>(arr: T[]): T[] => {
 const RandomFeaturedGrid = ({ className = "", count = 6 }: RandomFeaturedGridProps) => {
   const [featuredTitles, setFeaturedTitles] = useState<FeaturedWithTitle[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -34,13 +37,14 @@ const RandomFeaturedGrid = ({ className = "", count = 6 }: RandomFeaturedGridPro
     const load = async () => {
       try {
         setLoading(true);
+        setLoadFailed(false);
         const all = await featuredService.getFeaturedTitles();
         const candidates = shuffle(all).filter((f) => Boolean(f.titles?.title_image));
 
         const validations = await Promise.all(
           candidates.map(async (item) => ({
             item,
-            ok: await checkImage(item.titles!.title_image as string),
+            ok: await checkImage(item.titles.title_image as string),
           }))
         );
 
@@ -52,6 +56,7 @@ const RandomFeaturedGrid = ({ className = "", count = 6 }: RandomFeaturedGridPro
         if (!cancelled) setFeaturedTitles(valid);
       } catch (error) {
         console.error('Error loading random featured titles:', error);
+        if (!cancelled) setLoadFailed(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -72,6 +77,14 @@ const RandomFeaturedGrid = ({ className = "", count = 6 }: RandomFeaturedGridPro
     );
   }
 
+  if (loadFailed) {
+    return (
+      <div role="alert" className={`text-center text-midnight-ink-600 py-8 ${className}`}>
+        Featured titles are temporarily unavailable. Please try again shortly.
+      </div>
+    );
+  }
+
   if (featuredTitles.length === 0) {
     return (
       <div className={`text-center text-midnight-ink-600 py-8 ${className}`}>
@@ -84,16 +97,14 @@ const RandomFeaturedGrid = ({ className = "", count = 6 }: RandomFeaturedGridPro
     <div className={className}>
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-6">
         {featuredTitles.map((featured) => {
-          const title = featured.titles as typeof featured.titles & { story_author?: string | null };
-          return (
-            <Card
-              key={featured.id}
-              className="bg-white rounded-xl border-0 shadow-lg overflow-hidden hover:shadow-xl transition-shadow duration-300 group h-full flex flex-col"
-            >
+          const title = featured.titles;
+          const titleName = title.title_name_en || title.title_name_kr || 'Featured title';
+          const card = (
+            <Card className="bg-white rounded-xl border-0 shadow-lg overflow-hidden hover:shadow-xl transition-shadow duration-300 group h-full flex flex-col">
               <div className="aspect-[3/4] bg-gradient-to-br from-porcelain-blue-100 to-hanok-teal-100 relative overflow-hidden">
                 <img
                   src={title.title_image as string}
-                  alt={title.title_name_en || title.title_name_kr}
+                  alt={titleName}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                   loading="lazy"
                 />
@@ -101,7 +112,7 @@ const RandomFeaturedGrid = ({ className = "", count = 6 }: RandomFeaturedGridPro
 
               <CardContent className="p-4 flex-1 flex flex-col">
                 <h3 className="font-bold text-midnight-ink text-sm mb-1 line-clamp-2 flex-1">
-                  {title.title_name_en || title.title_name_kr}
+                  {titleName}
                 </h3>
 
                 {title.story_author && (
@@ -111,6 +122,25 @@ const RandomFeaturedGrid = ({ className = "", count = 6 }: RandomFeaturedGridPro
                 )}
               </CardContent>
             </Card>
+          );
+
+          // A title without a slug has no public page to link to.
+          if (!title.slug) {
+            return <div key={featured.id}>{card}</div>;
+          }
+
+          return (
+            <a
+              key={featured.id}
+              href={buildDashboardTitleUrl({
+                dashboardUrl: getDashboardUrl(),
+                slug: title.slug,
+                carryInternalMarker: window.KSB_ANALYTICS_INTERNAL_URL_HANDOFF === true,
+              })}
+              className="block h-full rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-hanok-teal focus-visible:ring-offset-2"
+            >
+              {card}
+            </a>
           );
         })}
       </div>

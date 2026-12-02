@@ -6,6 +6,7 @@ import { lazy, Suspense, useEffect } from "react";
 import AnalyticsProvider from "./components/AnalyticsProvider";
 import SessionTracker from "./components/SessionTracker";
 import CookieBanner from "./components/CookieBanner";
+import { buildDashboardTitleUrl } from "./utils/titleRedirect";
 
 const queryClient = new QueryClient();
 
@@ -51,7 +52,15 @@ const DASHBOARD_URL = import.meta.env.VITE_DASHBOARD_URL || 'https://dashboard.k
 function TitleSlugRedirect() {
   const { slug } = useParams();
   useEffect(() => {
-    window.location.replace(`${DASHBOARD_URL}/titles/${slug}`);
+    if (!slug) return;
+    window.location.replace(
+      buildDashboardTitleUrl({
+        dashboardUrl: DASHBOARD_URL,
+        slug,
+        search: window.location.search,
+        carryInternalMarker: window.KSB_ANALYTICS_INTERNAL_URL_HANDOFF === true,
+      })
+    );
   }, [slug]);
   return null;
 }

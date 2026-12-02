@@ -21,14 +21,84 @@
     var ksbAnalyticsOverrideKey = 'ksb_enable_non_production_analytics';
     var ksbInternalTrafficKey = 'ksb_internal_analytics_traffic';
     var ksbAnalyticsDebugRequested = new URLSearchParams(location.search).get('analytics_debug') === '1';
-    var ksbInternalTrafficRequested = new URLSearchParams(location.search).get('analytics_internal') === '1';
     if (ksbAnalyticsDebugRequested) {
       sessionStorage.setItem(ksbAnalyticsOverrideKey, 'true');
     }
-    if (ksbInternalTrafficRequested) {
-      localStorage.setItem(ksbInternalTrafficKey, 'true');
-    }
-    window.KSB_ANALYTICS_INTERNAL = localStorage.getItem(ksbInternalTrafficKey) === 'true';
+
+    // Internal-traffic marker. Mirrors apps/dashboard/src/utils/internalTraffic.ts:
+    //   ?analytics_internal=1 marks this browser, ?analytics_internal=0 clears it.
+    //   The marker lives in a cookie shared across *.kstorybridge.com (so it
+    //   follows every website <-> dashboard link) and in localStorage here.
+    //   The parameter is removed from the address bar once read, so a copied
+    //   URL never marks someone else's browser.
+    (function () {
+      var sharedHost = /(^|\.)kstorybridge\.com$/.test(location.hostname.toLowerCase());
+      var readCookie = function () {
+        try {
+          var entries = document.cookie.split(';').map(function (entry) { return entry.trim(); });
+          if (entries.indexOf(ksbInternalTrafficKey + '=true') !== -1) return true;
+          if (entries.indexOf(ksbInternalTrafficKey + '=false') !== -1) return false;
+        } catch (e) {}
+        return null;
+      };
+      var writeCookie = function (internal) {
+        try {
+          document.cookie = ksbInternalTrafficKey + '=' + (internal ? 'true' : 'false') +
+            '; Path=/; Max-Age=31536000; SameSite=Lax' +
+            (sharedHost ? '; Domain=.kstorybridge.com; Secure' : '');
+        } catch (e) {}
+      };
+      var readStored = function () {
+        try { return localStorage.getItem(ksbInternalTrafficKey) === 'true'; } catch (e) { return false; }
+      };
+      var writeStored = function (internal) {
+        try {
+          if (internal) localStorage.setItem(ksbInternalTrafficKey, 'true');
+          else localStorage.removeItem(ksbInternalTrafficKey);
+        } catch (e) {}
+      };
+
+      var values = new URLSearchParams(location.search).getAll('analytics_internal');
+      var value = values.length ? values[values.length - 1] : null;
+      var request = value === '1' ? 'set' : value === '0' ? 'clear' : null;
+      var internal;
+
+      if (request) {
+        internal = request === 'set';
+        writeStored(internal);
+        writeCookie(internal);
+      } else {
+        var cookieMarker = readCookie();
+        var stored = readStored();
+        if (cookieMarker === false) {
+          if (stored) writeStored(false);
+          internal = false;
+        } else if (cookieMarker === true) {
+          if (!stored) writeStored(true);
+          internal = true;
+        } else {
+          if (stored) writeCookie(true);
+          internal = stored;
+        }
+      }
+
+      if (values.length) {
+        try {
+          var kept = location.search.slice(1).split('&').filter(function (pair) {
+            var name = pair.split('=')[0];
+            try { name = decodeURIComponent(name.replace(/\+/g, ' ')); } catch (e) {}
+            return pair !== '' && name !== 'analytics_internal';
+          });
+          history.replaceState(history.state, '',
+            location.pathname + (kept.length ? '?' + kept.join('&') : '') + location.hash);
+        } catch (e) {}
+      }
+
+      window.KSB_ANALYTICS_INTERNAL = internal;
+      // True when a cross-host link must carry the marker itself because this
+      // host cannot share the cookie (localhost, preview deployments).
+      window.KSB_ANALYTICS_INTERNAL_URL_HANDOFF = internal && !sharedHost;
+    })();
     window.KSB_ANALYTICS_ENABLED = /^(www\.)?kstorybridge\.com$/.test(location.hostname) ||
       sessionStorage.getItem(ksbAnalyticsOverrideKey) === 'true';
 

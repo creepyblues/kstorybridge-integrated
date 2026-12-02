@@ -1,12 +1,43 @@
 import { supabase } from '../integrations/supabase/client';
-import type { Database } from '../integrations/supabase/types';
 
-export type Title = Database['public']['Tables']['titles']['Row'];
-export type Featured = Database['public']['Tables']['featured']['Row'];
+/**
+ * Columns read from the `public_titles` view. Anonymous visitors cannot read
+ * the raw `titles` table (anon lockdown, 2026-07-04), so the marketing site
+ * must only ever read the public-safe view.
+ */
+export const PUBLIC_FEATURED_TITLE_COLUMNS = [
+  'title_id',
+  'slug',
+  'title_name_en',
+  'title_name_kr',
+  'title_image',
+  'tagline',
+  'genre',
+  'story_author',
+] as const;
 
-export type FeaturedWithTitle = Featured & {
-  titles: Title;
+export interface PublicFeaturedTitle {
+  title_id: string;
+  slug: string | null;
+  title_name_en: string | null;
+  title_name_kr: string | null;
+  title_image: string | null;
+  tagline: string | null;
+  genre: string[] | string | null;
+  story_author: string | null;
+}
+
+/** Only the fields the marketing site renders. `featured.note` is editorial and never requested. */
+export interface FeaturedWithTitle {
+  id: string;
+  titles: PublicFeaturedTitle;
+}
+
+type FeaturedRowWithOptionalTitle = Omit<FeaturedWithTitle, 'titles'> & {
+  titles: PublicFeaturedTitle | null;
 };
+
+export const FEATURED_SELECT = `id,titles:public_titles(${PUBLIC_FEATURED_TITLE_COLUMNS.join(',')})`;
 
 // Fisher-Yates shuffle helper
 function shuffleArray<T>(array: T[]): T[] {
@@ -22,27 +53,15 @@ export const featuredService = {
   async getFeaturedTitles(): Promise<FeaturedWithTitle[]> {
     const { data, error } = await supabase
       .from('featured')
-      .select(`
-        *,
-        titles (
-          title_id,
-          title_name_en,
-          title_name_kr,
-          title_image,
-          tagline,
-          genre,
-          content_format,
-          story_author,
-          pitch
-        )
-      `)
+      .select(FEATURED_SELECT)
       .order('created_at', { ascending: false });
 
     if (error) {
       throw new Error(`Failed to fetch featured titles: ${error.message}`);
     }
 
-    return data || [];
+    const rows = (data ?? []) as unknown as FeaturedRowWithOptionalTitle[];
+    return rows.filter((row): row is FeaturedWithTitle => row.titles !== null);
   },
 
   async getRandomFeaturedTitles(count: number = 6): Promise<FeaturedWithTitle[]> {

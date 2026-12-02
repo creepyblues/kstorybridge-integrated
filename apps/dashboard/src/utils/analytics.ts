@@ -17,6 +17,7 @@ import {
   type AuthMethod,
   type AuthStage,
 } from '@kstorybridge/analytics';
+import { resolveBrowserInternalTraffic } from './internalTraffic';
 
 // TypeScript type definitions
 export type OnboardingAction = 'start' | 'complete' | 'skip';
@@ -76,7 +77,33 @@ type AnalyticsTrafficType = 'external' | 'internal';
 type PendingAnalyticsEvent = { eventName: string; params: Record<string, unknown> };
 
 let analyticsIdentityResolved = false;
-let analyticsTrafficType: AnalyticsTrafficType = isInternalHost() ? 'internal' : 'external';
+/**
+ * Traffic is internal when any signal says so: a non-production host, a browser
+ * marked with `?analytics_internal=1`, or service-role-controlled app_metadata
+ * on the signed-in user. Signals only add up — signing in or out as an account
+ * without the metadata flag never downgrades a marked browser to external.
+ */
+export const resolveAnalyticsTrafficType = ({
+  internalHost,
+  internalBrowser,
+  internalUser = false,
+}: {
+  internalHost: boolean;
+  internalBrowser: boolean;
+  internalUser?: boolean;
+}): AnalyticsTrafficType =>
+  internalHost || internalBrowser || internalUser ? 'internal' : 'external';
+
+const currentTrafficType = (internalUser = false): AnalyticsTrafficType =>
+  resolveAnalyticsTrafficType({
+    internalHost: isInternalHost(),
+    internalBrowser: resolveBrowserInternalTraffic(),
+    internalUser,
+  });
+
+// Evaluated at module load, before the first page view and before the router
+// can rewrite the entry URL that carries `?analytics_internal=1`.
+let analyticsTrafficType: AnalyticsTrafficType = currentTrafficType();
 const pendingAnalyticsEvents: PendingAnalyticsEvent[] = [];
 const MAX_PENDING_ANALYTICS_EVENTS = 100;
 
@@ -162,7 +189,7 @@ export const setAnalyticsUser = (
   }
 
   if (typeof window !== 'undefined' && window.gtag) {
-    analyticsTrafficType = userProperties?.internal ? 'internal' : 'external';
+    analyticsTrafficType = currentTrafficType(userProperties?.internal === true);
     analyticsIdentityResolved = true;
 
     // The Supabase UUID is non-PII. Internal classification comes from
@@ -198,7 +225,7 @@ export const clearAnalyticsUser = (): void => {
   }
 
   if (typeof window !== 'undefined' && window.gtag) {
-    analyticsTrafficType = isInternalHost() ? 'internal' : 'external';
+    analyticsTrafficType = currentTrafficType();
     analyticsIdentityResolved = true;
 
     window.gtag('config', GA_MEASUREMENT_ID, {

@@ -181,7 +181,7 @@ const FeaturedTitlesCarouselNew = ({ className = "" }: FeaturedTitlesCarouselNew
                   )}
                   
                   <BodyText size="sm" color="secondary" className="line-clamp-2">
-                    {title.tagline || title.pitch || 'Discover this amazing Korean story'}
+                    {title.tagline || 'Discover this amazing Korean story'}
                   </BodyText>
                   
                   {title.genre && (

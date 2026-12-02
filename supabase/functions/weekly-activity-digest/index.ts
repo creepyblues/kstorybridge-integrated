@@ -18,6 +18,7 @@ import {
   type AuthUserRecord,
   type ProfileRecord,
 } from '../_shared/weekly-activity-digest.ts'
+import { isInternalTrafficMetadata } from '../_shared/report-exclusions.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -43,6 +44,7 @@ async function listAllAuthUsers(
         email: u.email ?? null,
         created_at: u.created_at ?? null,
         last_sign_in_at: u.last_sign_in_at ?? null,
+        internal_traffic: isInternalTrafficMetadata(u.app_metadata),
       })
     }
     if (batch.length < perPage) break

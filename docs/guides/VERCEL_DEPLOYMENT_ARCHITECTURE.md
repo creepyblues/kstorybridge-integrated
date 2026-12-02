@@ -13,7 +13,7 @@
 > |---|---|
 > | Push to a PR/feature branch | Preview deployments of `kstorybridge-website`, `kstorybridge-dashboard` and `creator` on `*.vercel.app`. No staging or production host changes. |
 > | Push or merge to `v2` | **Automatic** deployment of `dashboard-staging` and `creator-staging` (dashboard-staging.kstorybridge.com, creator-staging.kstorybridge.com). The website does **not** deploy from `v2` and has no staging project. |
-> | Push or merge to `main` | **Automatic** production deployment of `kstorybridge-website`, `kstorybridge-dashboard` and `creator`, each subject to the turbo-ignore step. |
+> | Push or merge to `main` | **Automatic** production deployment of `kstorybridge-website`, `kstorybridge-dashboard` and `creator`. Assume **all three** are rebuilt and redeployed: selective skipping by the turbo-ignore step is not dependable (see below). |
 >
 > So merging a PR into `v2` **is** the staging deployment; there is no separate manual step.
 > A manual `vercel --prod` against a staging project is still possible but is not required.
@@ -30,6 +30,23 @@
 > - GitHub deployment records, 2026-09-05: merges into `v2` at `82386d79`, `e9b77380` and
 >   `5a32a248` were each followed within about two minutes by `vercel[bot]` deployments of both
 >   staging projects.
+>
+> **Selective builds are not dependable (observed 2026-12-02)**
+>
+> The production projects have the ignore-build step `scripts/vercel-ignore-turbo.sh`
+> configured, and other parts of this document describe it as skipping apps whose inputs did
+> not change. Do not plan a release around that. In the two production merges on 2026-12-02,
+> GitHub deployment records show a new successful production deployment for **all three**
+> projects each time:
+>
+> | Merge commit on `main` | What the merge changed | Projects redeployed |
+> |---|---|---|
+> | `368c6d66` (PR #166) | `apps/website`, `apps/dashboard`, one script | website, dashboard **and creator** |
+> | `c455296e` (PR #167) | only `supabase/functions` and `scripts/reports`; no app or package code | website, dashboard **and creator** |
+>
+> The rebuilt outputs were functionally unchanged where the source was unchanged, so nothing
+> broke, but every merge to `main` should be treated as a production redeploy of all three apps.
+> Why the ignore step did not skip was not investigated; whether it ever skips is unverified.
 >
 > **Things to know about staging**
 >

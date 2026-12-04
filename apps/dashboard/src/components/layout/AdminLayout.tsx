@@ -91,6 +91,12 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
       description: 'Email template preview'
     },
     {
+      name: 'Slate Lab',
+      href: '/admin/slate-lab',
+      icon: 'solar:magic-stick-3-bold-duotone',
+      description: 'Company website to title picks'
+    },
+    {
       name: 'Trial Conversions',
       href: '/admin/trial-conversions',
       icon: 'solar:user-check-rounded-bold-duotone',

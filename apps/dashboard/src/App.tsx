@@ -59,6 +59,7 @@ import AdminTrending from '@/pages/admin/Trending';
 import AdminMicrodramaSpotlight from '@/pages/admin/MicrodramaSpotlight';
 import WeeklyTitle from '@/pages/admin/WeeklyTitle';
 import TrialConversions from '@/pages/admin/TrialConversions';
+import SlateLab from '@/pages/admin/SlateLab';
 import { AdminProtectedRoute } from '@/components/AdminProtectedRoute';
 import AdminLayout from '@/components/layout/AdminLayout';
 
@@ -410,6 +411,16 @@ function App() {
           />
 
           {/* Trial Conversions */}
+          {/* Slate Lab (company website -> recommended titles, with accept/reject training) */}
+          <Route
+            path="/admin/slate-lab"
+            element={
+              <AdminProtectedRoute>
+                <SlateLab />
+              </AdminProtectedRoute>
+            }
+          />
+
           <Route
             path="/admin/trial-conversions"
             element={

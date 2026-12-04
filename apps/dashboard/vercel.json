@@ -12,6 +12,14 @@
   "devCommand": "npm run dev",
   "rewrites": [
     {
+      "source": "/titles/:slug",
+      "destination": "/api/title-page?slug=:slug"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/sitemap"
+    },
+    {
       "source": "/((?!assets|js|docs).*)",
       "destination": "/index.html"
     }

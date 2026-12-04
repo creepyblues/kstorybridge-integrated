@@ -12,3 +12,6 @@ Allow: /
 
 User-agent: *
 Allow: /
+
+Sitemap: https://kstorybridge.com/sitemap.xml
+Sitemap: https://dashboard.kstorybridge.com/sitemap.xml

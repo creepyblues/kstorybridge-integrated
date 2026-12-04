@@ -17,6 +17,7 @@ import { UnifiedTitleDetail, type PublicTitle } from '@/components/unified-title
 import { type Title } from '@/services/titlesService';
 
 import { WEBSITE_URL } from '@/lib/websiteUrl';
+import { pageTitleFor } from '@/seo/titleMeta';
 
 // GA4 event helper
 function trackPublicTitleEvent(eventName: string, params: Record<string, string>) {
@@ -74,6 +75,17 @@ export default function UnifiedPublicTitlePage() {
       setLoading(false);
     }
   };
+
+  // Keep the browser tab title in step with the server-injected one, including
+  // after in-app navigation between titles.
+  useEffect(() => {
+    if (!title) return;
+    const previous = document.title;
+    document.title = pageTitleFor(title);
+    return () => {
+      document.title = previous;
+    };
+  }, [title]);
 
   // Track page view
   useEffect(() => {

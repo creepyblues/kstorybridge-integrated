@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Marketing pages. Public title pages are listed in the dashboard sitemap (see robots.txt). -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://kstorybridge.com/</loc></url>
+  <url><loc>https://kstorybridge.com/producers</loc></url>
+  <url><loc>https://kstorybridge.com/creators</loc></url>
+  <url><loc>https://kstorybridge.com/features/chatbot</loc></url>
+  <url><loc>https://kstorybridge.com/features/comps-navigator</loc></url>
+  <url><loc>https://kstorybridge.com/features/mandate-matcher</loc></url>
+  <url><loc>https://kstorybridge.com/how-to/producers</loc></url>
+  <url><loc>https://kstorybridge.com/diary</loc></url>
+  <url><loc>https://kstorybridge.com/about</loc></url>
+  <url><loc>https://kstorybridge.com/team</loc></url>
+  <url><loc>https://kstorybridge.com/team/kevin</loc></url>
+  <url><loc>https://kstorybridge.com/team/sungho</loc></url>
+  <url><loc>https://kstorybridge.com/news</loc></url>
+  <url><loc>https://kstorybridge.com/privacy</loc></url>
+  <url><loc>https://kstorybridge.com/terms</loc></url>
+</urlset>

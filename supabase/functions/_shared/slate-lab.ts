@@ -6,7 +6,7 @@
 //
 // Everything here is side-effect free so it can be unit-tested with Node.
 
-export const SLATE_LAB_PROMPT_VERSION = 'p2'
+export const SLATE_LAB_PROMPT_VERSION = 'p3'
 export const MAX_RECOMMENDATIONS = 6
 export const TOP_K = 5
 
@@ -273,7 +273,7 @@ export function buildRankingPrompt(input: {
     'A senior producer will accept or reject each pick. Choose only titles you would be prepared to defend to them.',
     'Rules:',
     `- Recommend at most ${MAX_RECOMMENDATIONS} titles, best first. Recommend FEWER, or none, if the catalog does not fit. Never pad the list.`,
-    '- Use only the candidates listed. Refer to each by its code, such as C3.',
+    '- Use only the candidates listed. Put the candidate code (such as C3) in the "code" field only. In "rationale" and "gaps" always use the title\'s name, never a code.',
     '- Every factual statement about a title must come from its catalog line. Do not invent plot, numbers, awards, rights or availability.',
     '- "rationale" explains why this company in particular would want it, tied to what they make. One or two sentences.',
     '- "gaps" states honestly where THIS title is a weak fit for THIS company: genre, tone, scale, audience or format mismatch against what they make. Do not write generic remarks that apply to any adaptation (such as "a webtoon needs adapting"). Use an empty string only if there is no real weakness.',
@@ -304,6 +304,18 @@ export function buildRankingPrompt(input: {
   return { system, user }
 }
 
+const GENERIC_GAP =
+  /^(the |its )?(webtoon |web novel )?format (may|might|could|will) (require|need)[^.]*\.?$/i
+
+/** Replaces any candidate code the model left in prose (C5) with the title's name. */
+export function namesForCodes(text: string, candidates: CandidateTitle[]): string {
+  return text.replace(/\bC(\d{1,2})\b/g, (match, digits) => {
+    const candidate = candidates[Number(digits) - 1]
+    const name = candidate && (candidate.title_name_en || candidate.title_name_kr)
+    return name ? `"${name}"` : match
+  })
+}
+
 export interface RankedRecommendation {
   title_id: string
   rank: number
@@ -331,14 +343,16 @@ export function parseRanking(
     if (!candidate || seen.has(candidate.title_id)) continue
     const score = Math.round(Number(pick.fit_score))
     if (!Number.isFinite(score) || score < 50) continue
-    const rationale = asString(pick.rationale, 500)
+    const rationale = namesForCodes(asString(pick.rationale, 500), candidates)
     if (!rationale) continue
+    const gaps = namesForCodes(asString(pick.gaps, 400), candidates)
     seen.add(candidate.title_id)
     picks.push({
       title_id: candidate.title_id,
       fit_score: Math.min(100, score),
       rationale,
-      gaps: asString(pick.gaps, 400),
+      // A remark that would apply to any adaptation tells the reviewer nothing.
+      gaps: GENERIC_GAP.test(gaps) ? '' : gaps,
     })
   }
   picks.sort((a, b) => b.fit_score - a.fit_score)

@@ -512,7 +512,7 @@ async function overview(db: Db) {
   const { data: lessons } = await db.from('slate_lab_lessons').select('*').order('created_at', { ascending: true })
   return {
     // deno-lint-ignore no-explicit-any
-    runs: (runs ?? []).filter((run: any) => !run.replay_of).slice(0, 50).map((run: any) => ({
+    runs: (runs ?? []).filter((run: any) => !run.replay_of).slice(0, 300).map((run: any) => ({
       id: run.id, created_at: run.created_at, source_url: run.source_url, company_name: run.company_name,
       research_mode: run.research_mode,
       recommended: run.slate_lab_recommendations.length,

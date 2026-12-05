@@ -107,7 +107,8 @@ interface Usage {
 const PROFILE_INSTRUCTIONS = `You research film and television companies for a rights-sales team.
 Given a company's website text, work out who they are and what they have produced, then predict what kind of source material they would want to adapt NOW.
 Use the people's and company's real credits. Prefer IMDb, Wikipedia, trade press (Deadline, Variety, The Hollywood Reporter) and the company's own site.
-Only state a production if a source supports it; give that source URL. If you cannot verify credits, say so and lower your confidence. Never guess titles.
+Search more than once: look up the company, and separately the credits of each named principal.
+Only state a production if a source supports it. Every production MUST carry the "source_url" of the page that supports it; leave a production out if you have no URL for it. List every page you relied on in "sources". If you cannot verify credits, say so and lower your confidence. Never guess titles.
 Reply with JSON only, in this shape:
 {"company_name":"","company_type":"production company | studio | streamer | network | financier | talent/management | other","summary":"2-3 sentences",
 "people":[{"name":"","role":""}],
@@ -143,7 +144,13 @@ async function researchProfile(
     try {
       const data = await openai(
         'responses',
-        { model, tools: [{ type: 'web_search' }], instructions: PROFILE_INSTRUCTIONS, input },
+        {
+          model,
+          tools: [{ type: 'web_search' }],
+          include: ['web_search_call.action.sources'],
+          instructions: PROFILE_INSTRUCTIONS,
+          input,
+        },
         110_000
       )
       // deno-lint-ignore no-explicit-any
@@ -159,9 +166,17 @@ async function researchProfile(
         .filter((annotation: any) => annotation.type === 'url_citation')
         // deno-lint-ignore no-explicit-any
         .map((annotation: any) => ({ url: annotation.url, title: annotation.title }))
+      // Pages the search tool actually opened, as a fallback when the model lists none.
+      const searched = outputs
+        .filter(item => item.type === 'web_search_call')
+        // deno-lint-ignore no-explicit-any
+        .flatMap(item => (item.action?.sources ?? []) as any[])
+        // deno-lint-ignore no-explicit-any
+        .map((source: any) => ({ url: source.url, title: source.title ?? null }))
       // deno-lint-ignore no-explicit-any
       const raw = extractJsonObject(text) as any
-      raw.sources = [...(Array.isArray(raw.sources) ? raw.sources : []), ...cited]
+      const listed = [...(Array.isArray(raw.sources) ? raw.sources : []), ...cited]
+      raw.sources = listed.length > 0 ? listed : searched.slice(0, 10)
       const profile = sanitizeProfile(raw, host)
       profile.sources = profile.sources.filter(
         (source, index, all) => all.findIndex(other => other.url === source.url) === index

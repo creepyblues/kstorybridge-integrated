@@ -6,7 +6,7 @@
 //
 // Everything here is side-effect free so it can be unit-tested with Node.
 
-export const SLATE_LAB_PROMPT_VERSION = 'p1'
+export const SLATE_LAB_PROMPT_VERSION = 'p2'
 export const MAX_RECOMMENDATIONS = 6
 export const TOP_K = 5
 
@@ -276,7 +276,7 @@ export function buildRankingPrompt(input: {
     '- Use only the candidates listed. Refer to each by its code, such as C3.',
     '- Every factual statement about a title must come from its catalog line. Do not invent plot, numbers, awards, rights or availability.',
     '- "rationale" explains why this company in particular would want it, tied to what they make. One or two sentences.',
-    '- "gaps" states honestly where the fit is weak. Use an empty string only if there is no real weakness.',
+    '- "gaps" states honestly where THIS title is a weak fit for THIS company: genre, tone, scale, audience or format mismatch against what they make. Do not write generic remarks that apply to any adaptation (such as "a webtoon needs adapting"). Use an empty string only if there is no real weakness.',
     '- "fit_score" is 0 to 100: 80+ means you would lead a pitch with it; under 50 means do not include it.',
     '- Follow the lessons and learn from the past decisions shown. They come from the producer who will judge you.',
     'Reply with JSON only: {"recommendations":[{"code":"C1","fit_score":0,"rationale":"","gaps":""}],"no_fit_note":""}',

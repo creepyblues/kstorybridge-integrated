@@ -357,6 +357,12 @@ verify_jwt = false
 [functions.creator-stripe-webhook]
 verify_jwt = false
 
+# slate-lab does its own strict authorization: an active-admin JWT (checked in
+# the function) or the private agent key. Gateway JWT verification is off so the
+# key-only path can reach it.
+[functions.slate-lab]
+verify_jwt = false
+
 # Analytics reporting endpoints enforce exact service-role and Vault-backed cron
 # credentials in function code. Platform JWT verification must be disabled so
 # the dedicated non-JWT cron secret can reach the strict application boundary.

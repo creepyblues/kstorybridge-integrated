@@ -34,7 +34,7 @@ import {
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-slate-lab-key',
 }
 
 const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY')
@@ -48,6 +48,19 @@ const EXAMPLE_RUNS = 20
 
 // deno-lint-ignore no-explicit-any
 type Db = any
+
+// What the private agent key may do. It cannot record decisions or change lessons.
+const AGENT_KEY_ACTIONS = new Set(['find_site', 'analyze', 'run', 'overview'])
+
+/** Compares two secrets without leaking where they differ. */
+async function sameSecret(a: string, b: string): Promise<boolean> {
+  const digest = async (value: string) =>
+    new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))
+  const [left, right] = await Promise.all([digest(a), digest(b)])
+  let diff = 0
+  for (let i = 0; i < left.length; i += 1) diff |= left[i] ^ right[i]
+  return diff === 0
+}
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
@@ -120,9 +133,10 @@ async function researchProfile(
   url: string,
   host: string,
   siteText: string,
+  hint: string,
   usage: Usage
 ): Promise<{ profile: CompanyProfile; mode: 'web' | 'website_only'; model: string }> {
-  const input = `Company website: ${url}\n\nWEBSITE TEXT:\n${siteText || '(the site returned no readable text)'}`
+  const input = `Company website: ${url}\n${hint ? `Known details (from our own records): ${hint}\n` : ''}\nWEBSITE TEXT:\n${siteText || '(the site returned no readable text)'}`
   const failures: string[] = []
 
   for (const model of RESEARCH_MODELS) {
@@ -192,6 +206,54 @@ async function embed(text: string, usage: Usage): Promise<number[]> {
   const data = await openai('embeddings', { input: text, model: 'text-embedding-ada-002' }, 30_000)
   usage.embedding_tokens = data.usage?.total_tokens ?? 0
   return data.data[0].embedding
+}
+
+/**
+ * Finds a company's own official website from its name and principals.
+ * Returns null when no official site can be identified; it never guesses.
+ */
+async function findSite(body: Record<string, unknown>) {
+  const company = typeof body.company === 'string' ? body.company.replace(/\s+/g, ' ').trim().slice(0, 120) : ''
+  const principals = typeof body.principals === 'string' ? body.principals.replace(/\s+/g, ' ').trim().slice(0, 200) : ''
+  if (company.length < 2) throw new LabError(400, 'Company name is required.')
+  const failures: string[] = []
+  for (const model of RESEARCH_MODELS) {
+    try {
+      const data = await openai(
+        'responses',
+        {
+          model,
+          tools: [{ type: 'web_search' }],
+          instructions:
+            'Find the official website of a film/TV production company. It must be the company\'s OWN site (its own domain), not IMDb, Wikipedia, LinkedIn, social media, a parent studio, a talent agency or a news article. If the company has no site of its own, or you are not sure, answer null. Reply with JSON only: {"url": "https://..." or null, "confidence": "low|medium|high", "reason": "one sentence"}',
+          input: `Company: ${company}\nPrincipal(s): ${principals || 'unknown'}`,
+        },
+        90_000
+      )
+      // deno-lint-ignore no-explicit-any
+      const text = (Array.isArray(data.output) ? data.output : []).filter((item: any) => item.type === 'message')
+        // deno-lint-ignore no-explicit-any
+        .flatMap((item: any) => item.content ?? []).filter((part: any) => part.type === 'output_text')
+        // deno-lint-ignore no-explicit-any
+        .map((part: any) => part.text).join('\n')
+      // deno-lint-ignore no-explicit-any
+      const raw = extractJsonObject(text) as any
+      const check = typeof raw.url === 'string' ? normalizeCompanyUrl(raw.url) : null
+      const blocked = /(^|\.)(imdb\.com|wikipedia\.org|linkedin\.com|facebook\.com|instagram\.com|x\.com|twitter\.com|youtube\.com|tiktok\.com|deadline\.com|variety\.com|hollywoodreporter\.com)$/i
+      const usable = check && check.ok === true && !blocked.test(check.host) ? check : null
+      return {
+        url: usable ? usable.url : null,
+        confidence: typeof raw.confidence === 'string' ? raw.confidence.slice(0, 10) : 'low',
+        reason: typeof raw.reason === 'string' ? raw.reason.slice(0, 240) : '',
+        model,
+        input_tokens: data.usage?.input_tokens ?? 0,
+        output_tokens: data.usage?.output_tokens ?? 0,
+      }
+    } catch (error) {
+      failures.push(`${model}: ${String((error as Error).message).slice(0, 160)}`)
+    }
+  }
+  throw new Error(`site_search_failed: ${failures.join(' | ')}`)
 }
 
 // ── Catalog and history ───────────────────────────────────────────────────────
@@ -329,7 +391,8 @@ async function analyze(db: Db, adminUserId: string, body: Record<string, unknown
     usage.site_error = String((error as Error).message).slice(0, 120)
   }
 
-  const { profile, mode, model } = await researchProfile(check.url, check.host, siteText, usage)
+  const hint = typeof body.hint === 'string' ? body.hint.replace(/\s+/g, ' ').trim().slice(0, 300) : ''
+  const { profile, mode, model } = await researchProfile(check.url, check.host, siteText, hint, usage)
   const mandateText = buildMandateText(profile)
   const [embedding, lessons, examples] = await Promise.all([
     embed(mandateText, usage), loadLessons(db), loadExamples(db, null),
@@ -522,26 +585,42 @@ serve(async req => {
       auth: { autoRefreshToken: false, persistSession: false },
     })
 
-    const authorization = await authorizeActiveAdminRequest({
-      authorization: req.headers.get('Authorization'),
-      claimedAdminUserId: body.adminUserId,
-      getAuthenticatedUserId: async token => {
-        const { data: { user }, error } = await db.auth.getUser(token)
-        return error || !user ? null : user.id
-      },
-      isActiveAdmin: async userId => {
-        const { data, error } = await db.from('admin').select('id').eq('id', userId).eq('active', true).maybeSingle()
-        if (error) throw new Error('active_admin_lookup_failed')
-        return data?.id === userId
-      },
-    })
-    if (authorization.authorized === false) return json({ error: authorization.error }, authorization.status)
-    const adminUserId = authorization.adminUserId
+    // Two ways in: a signed-in active admin (the page), or the private agent key
+    // (batch runs and the dedicated agent). The key is limited to a fixed set of
+    // actions and its work is attributed to a configured admin.
+    let adminUserId: string
+    const presentedKey = req.headers.get('x-slate-lab-key')
+    if (presentedKey) {
+      const agentKey = Deno.env.get('SLATE_LAB_AGENT_KEY') ?? ''
+      const agentUserId = Deno.env.get('SLATE_LAB_AGENT_USER_ID') ?? ''
+      if (agentKey.length < 32 || !agentUserId || !(await sameSecret(presentedKey, agentKey))) {
+        return json({ error: 'Unauthorized' }, 401)
+      }
+      if (!AGENT_KEY_ACTIONS.has(String(body.action))) return json({ error: 'Action not allowed for this key' }, 403)
+      adminUserId = agentUserId
+    } else {
+      const authorization = await authorizeActiveAdminRequest({
+        authorization: req.headers.get('Authorization'),
+        claimedAdminUserId: body.adminUserId,
+        getAuthenticatedUserId: async token => {
+          const { data: { user }, error } = await db.auth.getUser(token)
+          return error || !user ? null : user.id
+        },
+        isActiveAdmin: async userId => {
+          const { data, error } = await db.from('admin').select('id').eq('id', userId).eq('active', true).maybeSingle()
+          if (error) throw new Error('active_admin_lookup_failed')
+          return data?.id === userId
+        },
+      })
+      if (authorization.authorized === false) return json({ error: authorization.error }, authorization.status)
+      adminUserId = authorization.adminUserId
+    }
 
-    const needsAi = ['analyze', 'replay', 'distill'].includes(String(body.action))
+    const needsAi = ['analyze', 'replay', 'distill', 'find_site'].includes(String(body.action))
     if (needsAi && !OPENAI_API_KEY) return json({ error: 'AI is not configured for this function.' }, 503)
 
     switch (body.action) {
+      case 'find_site': return json(await findSite(body))
       case 'analyze': return json(await analyze(db, adminUserId, body))
       case 'replay': return json(await replay(db, adminUserId, body))
       case 'decide': return json(await decide(db, adminUserId, body))

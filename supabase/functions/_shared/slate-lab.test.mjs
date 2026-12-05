@@ -10,6 +10,7 @@ import {
   extractJsonObject,
   formatCandidate,
   htmlToText,
+  namesForCodes,
   normalizeCompanyUrl,
   parseRanking,
   sanitizeProfile,
@@ -270,4 +271,21 @@ test('a replay is scored only against titles already judged', () => {
     recall_of_known_accepts: 0.667,
   })
   assert.equal(scoreReplay(['x'], new Map([['y', 'reject']])).recall_of_known_accepts, null)
+})
+
+test('candidate codes left in prose are replaced with title names', () => {
+  assert.equal(namesForCodes('C2 fits; C4 is close. C99 unknown.', candidates), '"Title 2" fits; "Title 4" is close. C99 unknown.')
+  const { recommendations } = parseRanking(
+    { recommendations: [{ code: 'C1', fit_score: 80, rationale: 'C1 matches their slate.', gaps: 'Weaker than C3.' }] },
+    candidates
+  )
+  assert.equal(recommendations[0].rationale, '"Title 1" matches their slate.')
+  assert.equal(recommendations[0].gaps, 'Weaker than "Title 3".')
+})
+
+test('a generic adaptation remark is dropped as a gap; a specific one is kept', () => {
+  const pick = gaps => parseRanking({ recommendations: [{ code: 'C1', fit_score: 80, rationale: 'Good.', gaps }] }, candidates).recommendations[0].gaps
+  assert.equal(pick('The webtoon format may require adaptation to fit film or TV formats.'), '')
+  assert.equal(pick('Format might need significant adaptation.'), '')
+  assert.equal(pick('The target audience is teens, which may not suit their adult slate.'), 'The target audience is teens, which may not suit their adult slate.')
 })
